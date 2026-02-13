@@ -1,0 +1,40 @@
+import { Router } from 'express';
+import authRoutes from './authRoutes.js';
+import clientRoutes from './clientRoutes.js';
+import fournisseurRoutes from './fournisseurRoutes.js';
+import articleRoutes from './articleRoutes.js';
+import devisRoutes from './devisRoutes.js';
+import commandeRoutes from './commandeRoutes.js';
+import bonLivraisonRoutes from './bonLivraisonRoutes.js';
+import factureRoutes from './factureRoutes.js';
+import reglementRoutes from './reglementRoutes.js';
+import dashboardRoutes from './dashboardRoutes.js';
+import factureFournisseurRoutes from './factureFournisseurRoutes.js';
+import reglementFournisseurRoutes from './reglementFournisseurRoutes.js';
+import parametresRoutes from './parametresRoutes.js';
+import userRoutes from './userRoutes.js';
+import mfaRoutes from './mfaRoutes.js';
+import permissionRoutes from './permissionRoutes.js';
+import analyticsRoutes from './analyticsRoutes.js';
+
+const router = Router();
+
+router.use('/auth', authRoutes);
+router.use('/mfa', mfaRoutes);
+router.use('/permissions', permissionRoutes);
+router.use('/clients', clientRoutes);
+router.use('/fournisseurs', fournisseurRoutes);
+router.use('/articles', articleRoutes);
+router.use('/devis', devisRoutes);
+router.use('/commandes', commandeRoutes);
+router.use('/bons-livraison', bonLivraisonRoutes);
+router.use('/factures', factureRoutes);
+router.use('/reglements', reglementRoutes);
+router.use('/dashboard', dashboardRoutes);
+router.use('/factures-fournisseur', factureFournisseurRoutes);
+router.use('/reglements-fournisseur', reglementFournisseurRoutes);
+router.use('/parametres', parametresRoutes);
+router.use('/users', userRoutes);
+router.use('/analytics', analyticsRoutes);
+
+export default router;

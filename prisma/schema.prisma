@@ -1,0 +1,426 @@
+// This is your Prisma schema file,
+// Learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlserver"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== USER MODEL ====================
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  password     String
+  nom          String
+  role         String   @default("COMMERCIAL") // ADMIN, COMMERCIAL, COMPTABLE
+  actif        Boolean  @default(true)
+  refreshToken String?
+  
+  // MFA (Multi-Factor Authentication)
+  mfaEnabled   Boolean  @default(false)
+  mfaSecret    String?  // Secret TOTP pour Google Authenticator
+  mfaBackupCodes String? // Codes de secours JSON
+  
+  // Permissions/Habilitations (JSON)
+  permissions  String?  // JSON des permissions par module
+  
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  devis        Devis[]    @relation("DevisCreatedBy")
+  commandes    Commande[] @relation("CommandeCreatedBy")
+  factures     Facture[]  @relation("FactureCreatedBy")
+
+  @@map("users")
+}
+
+// ==================== CLIENT MODEL ====================
+
+model Client {
+  id                 String   @id @default(uuid())
+  code               String   @unique
+  raisonSociale      String
+  nom                String?
+  email              String?
+  telephone          String?
+  adresse            String?
+  ville              String?
+  pays               String   @default("Cameroun")
+  conditionsPaiement String   @default("COMPTANT") // COMPTANT, TRENTE_JOURS, SOIXANTE_JOURS, QUATRE_VINGT_DIX_JOURS
+  plafondCredit      Decimal? @db.Decimal(18, 2)
+  actif              Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  // Relations
+  devis         Devis[]
+  commandes     Commande[]
+  bonsLivraison BonLivraison[]
+  factures      Facture[]
+  reglements    Reglement[]
+
+  @@map("clients")
+}
+
+// ==================== FOURNISSEUR MODEL ====================
+
+model Fournisseur {
+  id                 String   @id @default(uuid())
+  code               String   @unique
+  raisonSociale      String
+  nom                String?
+  email              String?
+  telephone          String?
+  adresse            String?
+  ville              String?
+  pays               String   @default("Cameroun")
+  conditionsPaiement String   @default("COMPTANT")
+  actif              Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  // Relations
+  facturesFournisseur FactureFournisseur[]
+
+  @@map("fournisseurs")
+}
+
+// ==================== ARTICLE MODEL ====================
+
+model Article {
+  id             String   @id @default(uuid())
+  code           String   @unique
+  designation    String
+  description    String?
+  categorie      String?
+  prixUnitaireHT Decimal  @db.Decimal(18, 2)
+  tauxTVA        Decimal  @default(19.25) @db.Decimal(5, 2)
+  stockActuel    Decimal  @default(0) @db.Decimal(18, 2)
+  stockMinimum   Decimal  @default(0) @db.Decimal(18, 2)
+  unite          String   @default("Unité")
+  actif          Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  lignesDevis             LigneDevis[]
+  lignesCommande          LigneCommande[]
+  lignesBonLivraison      LigneBonLivraison[]
+  lignesFacture           LigneFacture[]
+  lignesFactureFournisseur LigneFactureFournisseur[]
+
+  @@map("articles")
+}
+
+// ==================== DEVIS MODEL ====================
+
+model Devis {
+  id             String   @id @default(uuid())
+  numero         String   @unique
+  clientId       String
+  dateDevis      DateTime @default(now())
+  dateValidite   DateTime
+  statut         String   @default("BROUILLON") // BROUILLON, ENVOYE, ACCEPTE, REFUSE, TRANSFORME, EXPIRE
+  totalHT        Decimal  @default(0) @db.Decimal(18, 2)
+  totalTVA       Decimal  @default(0) @db.Decimal(18, 2)
+  totalTTC       Decimal  @default(0) @db.Decimal(18, 2)
+  notes          String?
+  conditionsVente String?
+  createdById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  client    Client       @relation(fields: [clientId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  createdBy User?        @relation("DevisCreatedBy", fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  lignes    LigneDevis[]
+  commande  Commande?    @relation("DevisToCommande")
+  facture   Facture?     @relation("DevisToFacture")
+
+  @@map("devis")
+}
+
+model LigneDevis {
+  id             String  @id @default(uuid())
+  devisId        String
+  articleId      String
+  designation    String
+  quantite       Decimal @db.Decimal(18, 2)
+  prixUnitaireHT Decimal @db.Decimal(18, 2)
+  tauxTVA        Decimal @db.Decimal(5, 2)
+  montantHT      Decimal @db.Decimal(18, 2)
+  montantTVA     Decimal @db.Decimal(18, 2)
+  montantTTC     Decimal @db.Decimal(18, 2)
+  ordre          Int     @default(0)
+
+  // Relations
+  devis   Devis   @relation(fields: [devisId], references: [id], onDelete: Cascade)
+  article Article @relation(fields: [articleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@map("lignes_devis")
+}
+
+// ==================== COMMANDE MODEL ====================
+
+model Commande {
+  id             String   @id @default(uuid())
+  numero         String   @unique
+  clientId       String
+  devisId        String?  @unique
+  dateCommande   DateTime @default(now())
+  dateLivraison  DateTime?
+  statut         String   @default("EN_COURS") // EN_COURS, VALIDEE, LIVREE, FACTUREE, ANNULEE
+  totalHT        Decimal  @default(0) @db.Decimal(18, 2)
+  totalTVA       Decimal  @default(0) @db.Decimal(18, 2)
+  totalTTC       Decimal  @default(0) @db.Decimal(18, 2)
+  notes          String?
+  createdById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  client        Client          @relation(fields: [clientId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  devis         Devis?          @relation("DevisToCommande", fields: [devisId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  createdBy     User?           @relation("CommandeCreatedBy", fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  lignes        LigneCommande[]
+  bonsLivraison BonLivraison[]
+  factures      Facture[]       @relation("CommandeToFacture")
+
+  @@map("commandes")
+}
+
+model LigneCommande {
+  id              String  @id @default(uuid())
+  commandeId      String
+  articleId       String
+  designation     String
+  quantite        Decimal @db.Decimal(18, 2)
+  quantiteLivree  Decimal @default(0) @db.Decimal(18, 2)
+  prixUnitaireHT  Decimal @db.Decimal(18, 2)
+  tauxTVA         Decimal @db.Decimal(5, 2)
+  montantHT       Decimal @db.Decimal(18, 2)
+  montantTVA      Decimal @db.Decimal(18, 2)
+  montantTTC      Decimal @db.Decimal(18, 2)
+  ordre           Int     @default(0)
+
+  // Relations
+  commande Commande @relation(fields: [commandeId], references: [id], onDelete: Cascade)
+  article  Article  @relation(fields: [articleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@map("lignes_commande")
+}
+
+// ==================== BON LIVRAISON MODEL ====================
+
+model BonLivraison {
+  id               String   @id @default(uuid())
+  numero           String   @unique
+  commandeId       String
+  clientId         String
+  dateLivraison    DateTime @default(now())
+  adresseLivraison String?
+  statut           String   @default("EN_PREPARATION") // EN_PREPARATION, LIVRE, ANNULE
+  notes            String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  // Relations
+  commande Commande            @relation(fields: [commandeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  client   Client              @relation(fields: [clientId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  lignes   LigneBonLivraison[]
+  facture  Facture?            @relation("BLToFacture")
+
+  @@map("bons_livraison")
+}
+
+model LigneBonLivraison {
+  id             String  @id @default(uuid())
+  bonLivraisonId String
+  articleId      String
+  designation    String
+  quantite       Decimal @db.Decimal(18, 2)
+  ordre          Int     @default(0)
+
+  // Relations
+  bonLivraison BonLivraison @relation(fields: [bonLivraisonId], references: [id], onDelete: Cascade)
+  article      Article      @relation(fields: [articleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@map("lignes_bon_livraison")
+}
+
+// ==================== FACTURE MODEL ====================
+
+model Facture {
+  id              String   @id @default(uuid())
+  numero          String   @unique
+  clientId        String
+  devisId         String?  @unique
+  commandeId      String?
+  bonLivraisonId  String?  @unique
+  dateFacture     DateTime @default(now())
+  dateEcheance    DateTime
+  statut          String   @default("EMISE") // EMISE, PAYEE, PARTIELLEMENT_PAYEE, IMPAYEE, ANNULEE
+  totalHT         Decimal  @default(0) @db.Decimal(18, 2)
+  totalTVA        Decimal  @default(0) @db.Decimal(18, 2)
+  totalTTC        Decimal  @default(0) @db.Decimal(18, 2)
+  soldeRestant    Decimal  @default(0) @db.Decimal(18, 2)
+  mentionsLegales String?
+  notes           String?
+  createdById     String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  client       Client         @relation(fields: [clientId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  devis        Devis?         @relation("DevisToFacture", fields: [devisId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  commande     Commande?      @relation("CommandeToFacture", fields: [commandeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  bonLivraison BonLivraison?  @relation("BLToFacture", fields: [bonLivraisonId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  createdBy    User?          @relation("FactureCreatedBy", fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  lignes       LigneFacture[]
+  reglements   Reglement[]
+
+  @@map("factures")
+}
+
+model LigneFacture {
+  id             String  @id @default(uuid())
+  factureId      String
+  articleId      String
+  designation    String
+  quantite       Decimal @db.Decimal(18, 2)
+  prixUnitaireHT Decimal @db.Decimal(18, 2)
+  tauxTVA        Decimal @db.Decimal(5, 2)
+  montantHT      Decimal @db.Decimal(18, 2)
+  montantTVA     Decimal @db.Decimal(18, 2)
+  montantTTC     Decimal @db.Decimal(18, 2)
+  ordre          Int     @default(0)
+
+  // Relations
+  facture Facture @relation(fields: [factureId], references: [id], onDelete: Cascade)
+  article Article @relation(fields: [articleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@map("lignes_facture")
+}
+
+// ==================== REGLEMENT MODEL ====================
+
+model Reglement {
+  id            String   @id @default(uuid())
+  factureId     String
+  clientId      String
+  montant       Decimal  @db.Decimal(18, 2)
+  mode          String   @default("ESPECES") // ESPECES, CHEQUE, VIREMENT, CARTE_BANCAIRE, MOBILE_MONEY
+  reference     String?
+  dateReglement DateTime @default(now())
+  banque        String?
+  notes         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  facture Facture @relation(fields: [factureId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  client  Client  @relation(fields: [clientId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@map("reglements")
+}
+
+// ==================== FACTURE FOURNISSEUR MODEL ====================
+
+model FactureFournisseur {
+  id             String   @id @default(uuid())
+  numero         String   @unique
+  fournisseurId  String
+  dateFacture    DateTime @default(now())
+  dateEcheance   DateTime
+  statut         String   @default("A_PAYER") // A_PAYER, PAYEE, PARTIELLEMENT_PAYEE
+  totalHT        Decimal  @default(0) @db.Decimal(18, 2)
+  totalTVA       Decimal  @default(0) @db.Decimal(18, 2)
+  totalTTC       Decimal  @default(0) @db.Decimal(18, 2)
+  soldeRestant   Decimal  @default(0) @db.Decimal(18, 2)
+  notes          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  fournisseur             Fournisseur              @relation(fields: [fournisseurId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reglementsFournisseur   ReglementFournisseur[]
+  lignes                  LigneFactureFournisseur[]
+
+  @@map("factures_fournisseur")
+}
+
+// ==================== LIGNE FACTURE FOURNISSEUR MODEL ====================
+
+model LigneFactureFournisseur {
+  id                    String   @id @default(uuid())
+  factureFournisseurId  String
+  articleId             String?
+  designation           String
+  quantite              Decimal  @db.Decimal(18, 3)
+  unite                 String   @default("unité")
+  prixUnitaireHT        Decimal  @db.Decimal(18, 2)
+  tauxTVA               Decimal  @default(19.25) @db.Decimal(5, 2)
+  montantHT             Decimal  @db.Decimal(18, 2)
+  montantTVA            Decimal  @db.Decimal(18, 2)
+  montantTTC            Decimal  @db.Decimal(18, 2)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  // Relations
+  factureFournisseur    FactureFournisseur @relation(fields: [factureFournisseurId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  article               Article?           @relation(fields: [articleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@map("lignes_facture_fournisseur")
+}
+
+// ==================== REGLEMENT FOURNISSEUR MODEL ====================
+
+model ReglementFournisseur {
+  id                    String   @id @default(uuid())
+  factureFournisseurId  String
+  montant               Decimal  @db.Decimal(18, 2)
+  dateReglement         DateTime @default(now())
+  mode                  String   @default("VIREMENT") // VIREMENT, CHEQUE, ESPECES, MOBILE_MONEY
+  reference             String?
+  notes                 String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  // Relations
+  factureFournisseur    FactureFournisseur @relation(fields: [factureFournisseurId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@map("reglements_fournisseur")
+}
+
+// ==================== PARAMETRES MODEL ====================
+
+model Parametres {
+  id              String   @id @default(uuid())
+  cle             String   @unique
+  valeur          String   @db.NVarChar(Max)
+  description     String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@map("parametres")
+}
+
+// ==================== COMPTEUR MODEL ====================
+
+model Compteur {
+  id            String   @id @default(uuid())
+  type          String   @unique // devis, facture, commande, bonLivraison, client, fournisseur, article
+  prefixe       String
+  annee         Int
+  dernierNumero Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@map("compteurs")
+}
